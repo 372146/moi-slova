@@ -14,15 +14,21 @@
         if (!db.objectStoreNames.contains('words')) db.createObjectStore('words', { keyPath: 'id', autoIncrement: true });
         if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
       };
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error);
+      r.onsuccess = () => { const db = r.result; db.onclose = () => { dbp = null; }; db.onversionchange = () => { db.close(); dbp = null; }; res(db); };
+      r.onerror = () => { dbp = null; rej(r.error); };
     });
     return dbp;
   }
-  async function tx(stores, mode, fn) {
-    const db = await open();
+  async function tx(stores, mode, fn, retry = 1) {
+    let db = await open(), t;
+    try { t = db.transaction(stores, mode); }
+    catch (e) { // Safari на iPhone закрывает соединение, пока открыт выбор файла и т.п. — открываем заново
+      dbp = null; if (!retry) throw e;
+      try { db.close(); } catch (x) { /* already closed */ }
+      return tx(stores, mode, fn, 0);
+    }
     return new Promise((res, rej) => {
-      const t = db.transaction(stores, mode); let out;
+      let out;
       Promise.resolve(fn(t)).then((v) => { out = v; });
       t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
     });

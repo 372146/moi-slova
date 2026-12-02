@@ -641,7 +641,7 @@
         <input type="file" id="m-file" accept=".json,application/json" hidden></div>
       <div class="card"><h2>Как поставить на экран телефона</h2>
         <ol class="steps"><li>Открой ссылку в Safari.</li><li>Нажми кнопку «Поделиться» (квадрат со стрелкой).</li><li>Выбери «На экран Домой».</li></ol></div>
-      <div class="card"><h2>Где хранятся слова</h2><p style="margin:0">Прямо в памяти телефона, поэтому приложение работает без интернета. Связь нужна только для поиска перевода новых слов. Чтобы перенести слова на другой телефон, сохрани копию в файл и загрузи её там.</p></div>`;
+      <div class="card"><h2>Где хранятся слова</h2><p style="margin:0">Прямо в памяти телефона, поэтому приложение работает без интернета. Связь нужна только для поиска перевода новых слов. Чтобы перенести слова на другой телефон, сохрани копию в файл и загрузи её там.</p><p style="margin:var(--space-3) 0 0"><b>Важно:</b> на iPhone приложение со значка на экране «Домой» и та же страница в Safari хранят слова отдельно друг от друга. Пользуйся только значком и загружай копию тоже в нём.</p></div>`;
     document.getElementById('m-topic').onchange = (e) => { S.settings.topic = e.target.value; saveSettings(); toast('Сохранено'); };
     document.getElementById('m-daily').onchange = (e) => { S.settings.daily = Number(e.target.value); saveSettings(); toast('Сохранено'); };
     document.getElementById('m-exp').onclick = exportBackup;
@@ -656,7 +656,7 @@
           <p class="muted">В файле ${data.words.length} слов от ${String(data.exported || '').slice(0, 10).split('-').reverse().join('.')}. Текущие слова и прогресс будут заменены содержимым файла.</p>
           <button class="btn btn-primary btn-block" id="imp-go">Заменить</button>`);
         document.getElementById('imp-go').onclick = async () => {
-          try { const d = await api('/api/import', { method: 'POST', body: data }); applyState(d); closeSheet(); render(); toast('Копия загружена'); } catch (e) { toast(e.message); }
+          try { const d = await api('/api/import', { method: 'POST', body: data }); applyState(d); closeSheet(); render(); toast(`Загружено слов: ${S.words.length}`); } catch (e) { toast(e.message); }
         };
       } catch (e) { toast(e.message || 'Файл не читается'); }
       file.value = '';

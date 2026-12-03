@@ -501,7 +501,7 @@
     openSheet(`
       <div class="sheet-head"><h3>${isNew ? 'Новое слово' : 'Слово'}</h3><button class="icon-btn" data-close aria-label="Закрыть">${ICON.close}</button></div>
       <label class="field"><span>Слово по-английски</span><input class="input" id="e-word" value="${esc(d.word)}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-      <label class="field"><span>Перевод</span><input class="input" id="e-tr" value="${esc(d.translation)}" placeholder="Найдётся сам — можно поправить"><div class="chips" id="e-alts" style="margin-top:var(--space-2)"></div></label>
+      <label class="field"><span>Перевод</span><input class="input" id="e-tr" value="${esc(d.translation)}" placeholder="Найдётся сам — можно поправить. Несколько значений — через запятую"><div class="chips" id="e-alts" style="margin-top:var(--space-2)"></div></label>
       <label class="field"><span>Транскрипция <span class="xs" id="e-st"></span></span><div class="row"><input class="input" id="e-ipa" value="${esc(d.ipa)}" style="font-family:var(--font-ipa)"><button class="icon-btn" id="e-play" aria-label="Послушать">${ICON.sound}</button></div></label>
       <label class="field"><span>Тема</span><select class="select" id="e-topic">${topicOptions(d.topic)}</select></label>
       ${!isNew ? `<p class="small muted">Статус: ${STATUS[d.status]?.[0]}${d.status === 'learning' ? `, следующий тест: ${STAGE_NAMES[d.stage] || ''}${d.due ? ' — ' + d.due.split('-').reverse().join('.') : ''}` : ''}. Правильно ${d.right_n || 0}, ошибок ${d.wrong_n || 0}.</p>` : ''}
@@ -518,8 +518,14 @@
       const [r, t] = await Promise.all([lookup(v), translateW(v)]);
       if (t.main && (!$tr.value.trim() || $tr.value === $tr.dataset.auto)) { $tr.value = t.main; $tr.dataset.auto = t.main; }
       const opts = [t.main, ...(t.alts || [])].filter(Boolean);
-      $alts.innerHTML = opts.length > 1 ? '<div class="xs muted" style="width:100%">Другие значения — нажми, чтобы выбрать:</div>' + opts.map((o) => `<button type="button" class="fchip" data-alt="${esc(o)}">${esc(o)}</button>`).join('') : '';
-      $alts.querySelectorAll('[data-alt]').forEach((b) => { b.onclick = () => { $tr.value = b.dataset.alt; }; });
+      const parts = () => $tr.value.split(/\s*[,;]\s*/).map((x) => x.trim()).filter(Boolean);
+      const mark = () => { const cur = parts().map(norm); $alts.querySelectorAll('[data-alt]').forEach((b) => b.classList.toggle('on', cur.includes(norm(b.dataset.alt)))); };
+      $alts.innerHTML = opts.length > 1 ? '<div class="xs muted" style="width:100%">Значения — нажми, чтобы добавить или убрать (можно несколько):</div>' + opts.map((o) => `<button type="button" class="fchip" data-alt="${esc(o)}">${esc(o)}</button>`).join('') : '';
+      $alts.querySelectorAll('[data-alt]').forEach((b) => { b.onclick = () => {
+        const a = b.dataset.alt, cur = parts(), i = cur.findIndex((x) => norm(x) === norm(a));
+        if (i >= 0) cur.splice(i, 1); else cur.push(a);
+        $tr.value = cur.join(', '); $tr.dataset.auto = ''; mark(); }; });
+      $tr.oninput = mark; mark();
       audio = r.audio || ''; if (r.ipa) { $ipa.value = r.ipa; $st.textContent = '— найдена'; } else $st.textContent = r.error ? '— нет связи со словарём' : '— не найдена, звук будет через голос телефона';
     };
     $w.onblur = doLookup;

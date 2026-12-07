@@ -3,10 +3,13 @@
   'use strict';
 
   const TOPICS = ['Тело', 'Травмы и здоровье', 'Характер и эмоции', 'Фразовые глаголы', 'Грузовик и дорога', 'Холодильное дело', 'Инструменты', 'Слова с уроков', 'Мои слова'];
-  // stage -> days until next test after a correct answer (тесты: день 1, 2, 4, 7, потом 21 и 51)
-  const GAPS = [1, 2, 3, 14, 30];
-  const LAST_STAGE = 5;
-  const STAGE_NAMES = ['выбрать перевод', 'собрать из букв', 'услышать и написать', 'итоговый тест', 'повторение', 'повторение'];
+  // этапы: тип упражнения (0 выбор, 1 буквы, 2 на слух, 3 написать) и дни до следующего теста после верного ответа
+  const STAGE_TYPES = [0, 1, 1, 3, 3, 2, 3];
+  const FINAL_STAGE = 6;
+  const GAPS = [1, 1, 1, 2, 2, 3, 14, 30];
+  const LAST_STAGE = 8;
+  const STAGE_NAMES = ['выбрать перевод', 'собрать из букв', 'собрать из букв ещё раз', 'написать по переводу', 'написать по переводу ещё раз', 'услышать и написать', 'итоговый тест', 'повторение', 'повторение'];
+  const OLD_TO_NEW = { 0: 0, 1: 1, 2: 3, 3: 6, 4: 7, 5: 8 };
 
   const S = { code: null, words: [], settings: {}, tab: 'today', flow: null };
   const $app = document.getElementById('app');
@@ -46,17 +49,32 @@
     const body = {}; fields.forEach((k) => (body[k] = w[k]));
     try { await api('/api/words/' + w.id, { method: 'PUT', body }); } catch (e) { toast('Не удалось сохранить'); }
   }
-  function applyState(d) { S.words = d.words || []; S.settings = d.settings || {}; S.settings.history = S.settings.history || {}; }
+  function applyState(d) {
+    S.words = d.words || []; S.settings = d.settings || {}; S.settings.history = S.settings.history || {};
+    if (!S.settings.stages_v2) {
+      S.words.forEach((w) => { if (w.status === 'learning') { const n = OLD_TO_NEW[w.stage] ?? w.stage; if (n !== w.stage) { w.stage = n; saveWord(w, ['stage']); } } });
+      S.settings.stages_v2 = true; saveSettings();
+    }
+  }
 
   // ---------- audio ----------
   let currentAudio = null;
+  const MALE = /(aaron|daniel|arthur|fred|alex|tom|gordon|rishi|evan|nathan|reed|oliver|male|guy|david|mark|james)/i;
+  function enVoices() { return ('speechSynthesis' in window ? speechSynthesis.getVoices() : []).filter((x) => /^en/i.test(x.lang)); }
+  function pickVoice() {
+    const vs = enVoices(); if (!vs.length) return null;
+    const want = S.settings.voice;
+    if (want) { const v = vs.find((x) => x.name === want); if (v) return v; }
+    const male = (l) => vs.find((x) => MALE.test(x.name) && (!l || x.lang.replace('_', '-') === l));
+    return male('en-US') || male('en-GB') || male() || vs.find((x) => x.lang.replace('_', '-') === 'en-US') || vs[0];
+  }
   function speakTTS(text, rate = 0.85) {
     return new Promise((resolve) => {
       if (!('speechSynthesis' in window)) return resolve();
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = rate;
-      const v = speechSynthesis.getVoices().find((x) => x.lang === 'en-US') || speechSynthesis.getVoices().find((x) => /^en/.test(x.lang));
-      if (v) u.voice = v;
+      const v = pickVoice();
+      if (v) { u.voice = v; u.lang = v.lang; }
       u.onend = resolve; u.onerror = resolve; speechSynthesis.speak(u);
       setTimeout(resolve, 4000);
     });
@@ -66,8 +84,9 @@
       if (currentAudio) { currentAudio.pause(); currentAudio = null; }
       if (w.audio) {
         const a = new Audio(w.audio); currentAudio = a;
-        a.onended = resolve;
-        a.play().catch(() => speakTTS(w.word).then(resolve));
+        let fell = false; const fall = () => { if (fell) return; fell = true; speakTTS(w.word).then(resolve); };
+        a.onended = resolve; a.onerror = fall;
+        a.play().catch(fall);
         setTimeout(resolve, 5000);
       } else speakTTS(w.word).then(resolve);
     });
@@ -94,7 +113,7 @@
   }
   function markActivity() { const t = today(); S.settings.history[t] = (S.settings.history[t] || 0) + 1; saveSettings(); }
   function testTypeFor(w) {
-    if (w.stage <= 3) return w.stage;
+    if (w.stage <= FINAL_STAGE) return STAGE_TYPES[w.stage];
     return [0, 1, 2, 3][Math.floor(Math.random() * 4)];
   }
   function grade(w, ok) {
@@ -106,7 +125,7 @@
       else { w.due = addDays(t, GAPS[w.stage]); w.stage += 1; }
     } else {
       w.wrong_n = (w.wrong_n || 0) + 1;
-      if (w.stage > 3) w.stage = 3;
+      if (w.stage > FINAL_STAGE) w.stage = FINAL_STAGE;
       w.due = addDays(t, 1);
     }
     saveWord(w, ['status', 'stage', 'due', 'last_test', 'right_n', 'wrong_n']);
@@ -318,7 +337,7 @@
         if (type === 0) renderChoice(head, w);
         else if (type === 1) renderLetters(head, w);
         else if (type === 2) renderListen(head, w);
-        else renderTyping(head, w);
+        else renderTyping(head, w, !training && w.stage === FINAL_STAGE);
       },
     };
     function done(w, ok, given) {
@@ -417,8 +436,8 @@
       typingZone(head, w, 'Послушай и напиши слово',
         `<button class="icon-btn lg" data-act="play" aria-label="Послушать ещё раз" style="margin:0">${ICON.sound}</button><div class="xs muted" style="margin-top:var(--space-3)">Нажми, чтобы послушать ещё раз</div>`, true);
     }
-    function renderTyping(head, w) {
-      typingZone(head, w, 'Итоговый тест: переведи на английский', `<div class="tr" style="margin:0">${esc(w.translation)}</div><span class="chip" style="margin-top:var(--space-3)">${esc(w.topic)}</span>`, false);
+    function renderTyping(head, w, final) {
+      typingZone(head, w, final ? 'Итоговый тест: переведи на английский' : 'Напиши слово по-английски', `<div class="tr" style="margin:0">${esc(w.translation)}</div><span class="chip" style="margin-top:var(--space-3)">${esc(w.topic)}</span>`, false);
     }
     function finish() {
       const n = queue.length;
@@ -642,6 +661,9 @@
       <div class="card"><h2>Откуда брать новые слова</h2><p>Тема для следующих карточек. Если в ней закончатся слова, приложение возьмёт из остальных.</p>
         <select class="select" id="m-topic"><option value="all" ${cur === 'all' ? 'selected' : ''}>Все темы по порядку</option>${topics.map((t) => `<option ${t === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
         <label class="field" style="margin:var(--space-4) 0 0"><span>Новых слов в день</span><select class="select" id="m-daily">${[5, 10, 15, 20, 25, 30].map((n) => `<option ${n === (S.settings.daily || 10) ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      <div class="card"><h2>Голос</h2><p>Каким голосом телефон читает слова, для которых нет записи из словаря.</p>
+        <select class="select" id="m-voice"><option value="">Мужской, выбрать сам</option>${enVoices().map((v) => `<option value="${esc(v.name)}" ${v.name === S.settings.voice ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select>
+        <button class="btn btn-ghost" id="m-vtest" style="margin-top:var(--space-3)">Послушать</button></div>
       <div class="card"><h2>Резервная копия</h2><p>Файл со всеми словами и прогрессом. Сохраняй раз в неделю, особенно перед сменой телефона. ${S.settings.last_export ? 'Последний раз: ' + S.settings.last_export.split('-').reverse().join('.') + '.' : 'Ещё не сохранялась.'}</p>
         <div class="row wrap"><button class="btn btn-primary" id="m-exp">Сохранить в файл</button><button class="btn btn-ghost" id="m-imp">Загрузить из файла</button></div>
         <input type="file" id="m-file" accept=".json,application/json" hidden></div>
@@ -650,6 +672,9 @@
       <div class="card"><h2>Где хранятся слова</h2><p style="margin:0">Прямо в памяти телефона, поэтому приложение работает без интернета. Связь нужна только для поиска перевода новых слов. Чтобы перенести слова на другой телефон, сохрани копию в файл и загрузи её там.</p><p style="margin:var(--space-3) 0 0"><b>Важно:</b> на iPhone приложение со значка на экране «Домой» и та же страница в Safari хранят слова отдельно друг от друга. Пользуйся только значком и загружай копию тоже в нём.</p></div>`;
     document.getElementById('m-topic').onchange = (e) => { S.settings.topic = e.target.value; saveSettings(); toast('Сохранено'); };
     document.getElementById('m-daily').onchange = (e) => { S.settings.daily = Number(e.target.value); saveSettings(); toast('Сохранено'); };
+    document.getElementById('m-voice').onchange = (e) => { S.settings.voice = e.target.value; saveSettings(); speakTTS('conscious'); };
+    document.getElementById('m-vtest').onclick = () => speakTTS('conscious');
+    if ('speechSynthesis' in window && !enVoices().length) speechSynthesis.onvoiceschanged = () => { if (S.tab === 'more' && !S.flow) renderMore(); speechSynthesis.onvoiceschanged = null; };
     document.getElementById('m-exp').onclick = exportBackup;
     const file = document.getElementById('m-file');
     document.getElementById('m-imp').onclick = () => file.click();

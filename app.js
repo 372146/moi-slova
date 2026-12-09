@@ -206,6 +206,10 @@
          <button class="btn btn-primary btn-block" style="margin-top:var(--space-4)" data-act="tests">Начать тесты</button></div>`
       : `<div class="card"><h2>Тесты на сегодня</h2><p style="margin:0">${S.words.some((w) => w.status === 'learning') ? 'На сегодня всё пройдено. Следующие тесты появятся завтра.' : 'Тесты появятся, когда ты возьмёшь слова в работу.'}</p></div>`;
     const trainable = S.words.filter((w) => w.status === 'done' || (w.status === 'learning' && w.stage >= 1));
+    const mist = todayMistakes();
+    const mistCard = mist.length ? `<div class="card"><div class="row between"><div><h2>Ошибки за сегодня</h2><p style="margin:0">${mist.map((w) => esc(w.word)).join(', ')}</p></div><div class="big">${mist.length}</div></div>
+      <p class="xs muted" style="margin:var(--space-2) 0 0">Слова идут по кругу, пока на каждое не ответишь правильно. На расписание не влияет.</p>
+      <button class="btn btn-primary btn-block" style="margin-top:var(--space-4)" data-act="extra">Дополнительная тренировка</button></div>` : '';
     const trainCard = `<div class="card"><h2>Тренировка</h2><p>Смешанные тесты по словам, которые уже в работе. На расписание не влияет.</p>
       <button class="btn btn-soft" data-act="train" ${trainable.length < 4 ? 'disabled' : ''}>Потренироваться</button>${trainable.length < 4 ? '<div class="xs muted" style="margin-top:var(--space-2)">Откроется, когда слов в работе станет больше.</div>' : ''}</div>`;
 
@@ -213,7 +217,7 @@
       <header class="top"><div><h1>Сегодня</h1><div class="sub">${WD[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} · выучено ${learned}</div></div>
       ${st ? `<span class="streak">${st} ${plural(st, 'день', 'дня', 'дней')} подряд</span>` : ''}</header>
       ${needBackup ? `<div class="banner"><span>${lastExp ? 'Резервной копии больше недели.' : 'Резервной копии ещё нет.'} Сохрани слова в файл.</span><button class="btn btn-ghost" data-act="backup" style="min-height:40px">Сохранить</button></div>` : ''}
-      ${newCard}${testCard}${trainCard}`;
+      ${newCard}${testCard}${mistCard}${trainCard}`;
     $app.onclick = (e) => {
       const a = e.target.closest('[data-act]'); if (!a) return;
       const act = a.dataset.act;
@@ -222,6 +226,7 @@
       else if (act === 'review') startReview(todayList());
       else if (act === 'tests') startTests(dueWords(), false);
       else if (act === 'train') startTests(shuffle(trainable).slice(0, 10), true);
+      else if (act === 'extra') startTests(todayMistakes(), true, true);
       else if (act === 'dict') setTab('dict');
       else if (act === 'backup') exportBackup();
     };
@@ -322,9 +327,17 @@
   }
 
   // ---------- tests ----------
-  function startTests(words, training) {
+  const todayMistakes = () => { const m = S.settings.mistakes; return m && m.date === today() ? m.ids.map(byId).filter(Boolean) : []; };
+  function addMistake(w) {
+    const t = today();
+    if (!S.settings.mistakes || S.settings.mistakes.date !== t) S.settings.mistakes = { date: t, ids: [] };
+    if (!S.settings.mistakes.ids.includes(w.id)) S.settings.mistakes.ids.push(w.id);
+    saveSettings();
+  }
+  function startTests(words, training, repeat) {
     if (!words.length) return toast('Сейчас тестов нет');
-    const queue = shuffle(words).map((w) => ({ w, type: training ? [0, 1, 2, 3][Math.floor(Math.random() * 4)] : testTypeFor(w) }));
+    const rndType = () => [0, 1, 2, 3][Math.floor(Math.random() * 4)];
+    const queue = shuffle(words).map((w) => ({ w, type: training ? rndType() : testTypeFor(w) }));
     let idx = 0, right = 0;
     const mistakes = [];
     const flow = {
@@ -341,13 +354,13 @@
       },
     };
     function done(w, ok, given) {
-      if (!training) grade(w, ok); else markActivity();
-      if (ok) right++; else mistakes.push(w);
+      if (!training) { grade(w, ok); if (!ok) addMistake(w); } else markActivity();
+      if (ok) right++; else { if (!mistakes.includes(w)) mistakes.push(w); if (repeat) queue.push({ w, type: [1, 2, 3][Math.floor(Math.random() * 3)] }); }
       const v = document.createElement('div');
       v.className = 'verdict ' + (ok ? 'ok' : 'bad');
       v.innerHTML = ok
         ? `<b>Правильно</b><div>${esc(w.word)} <span class="ipa">${esc(w.ipa)}</span> — ${esc(w.translation)}</div>`
-        : `<b>Ошибка</b>${given ? `<div class="you">${esc(given)}</div>` : ''}<div>Правильно: <b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span> — ${esc(w.translation)}</div>${training ? '' : '<div class="xs" style="margin-top:4px">Это слово будет завтра ещё раз.</div>'}`;
+        : `<b>Ошибка</b>${given ? `<div class="you">${esc(given)}</div>` : ''}<div>Правильно: <b>${esc(w.word)}</b> <span class="ipa">${esc(w.ipa)}</span> — ${esc(w.translation)}</div>${repeat ? '<div class="xs" style="margin-top:4px">Это слово будет ещё раз в конце тренировки.</div>' : training ? '' : '<div class="xs" style="margin-top:4px">Это слово будет завтра ещё раз.</div>'}`;
       const next = document.createElement('button');
       next.className = 'btn btn-primary btn-block'; next.style.marginTop = 'var(--space-4)'; next.textContent = 'Дальше';
       next.onclick = () => { idx++; flow.render(); };
@@ -443,10 +456,12 @@
       const n = queue.length;
       $app.innerHTML = `
         <section class="empty"><div class="done-ico">${ICON.check}</div>
-        <h2 style="color:var(--color-text);margin:0 0 var(--space-2)">${training ? 'Тренировка окончена' : 'Тесты на сегодня пройдены'}</h2>
-        <p>Правильно ${right} из ${n}.</p></section>
-        ${mistakes.length ? `<div class="q-label">Ошибки — ${training ? 'просто повтори' : 'эти слова будут завтра ещё раз'}</div><div class="list" style="margin-bottom:var(--space-5)">${mistakes.map((w) => `<div class="li"><div class="main"><div><span class="w">${esc(w.word)}</span><span class="ipa">${esc(w.ipa)}</span></div><div class="t">${esc(w.translation)}</div></div><button class="icon-btn" data-id="${w.id}" aria-label="Послушать">${ICON.sound}</button></div>`).join('')}</div>` : ''}
-        <button class="btn btn-primary btn-block" id="home">На главную</button>`;
+        <h2 style="color:var(--color-text);margin:0 0 var(--space-2)">${repeat ? 'Все слова отвечены правильно' : training ? 'Тренировка окончена' : 'Тесты на сегодня пройдены'}</h2>
+        <p>${repeat ? `Слов ${words.length}, попыток ${n}.` : `Правильно ${right} из ${n}.`}</p></section>
+        ${mistakes.length ? `<div class="q-label">${repeat ? 'Были ошибки в этих словах' : 'Ошибки — ' + (training ? 'просто повтори' : 'эти слова будут завтра ещё раз')}</div><div class="list" style="margin-bottom:var(--space-5)">${mistakes.map((w) => `<div class="li"><div class="main"><div><span class="w">${esc(w.word)}</span><span class="ipa">${esc(w.ipa)}</span></div><div class="t">${esc(w.translation)}</div></div><button class="icon-btn" data-id="${w.id}" aria-label="Послушать">${ICON.sound}</button></div>`).join('')}</div>` : ''}
+        ${mistakes.length ? `<button class="btn btn-primary btn-block" id="extra" style="margin-bottom:var(--space-3)">Дополнительная тренировка (${mistakes.length})</button>` : ''}
+        <button class="btn ${mistakes.length ? 'btn-soft' : 'btn-primary'} btn-block" id="home">На главную</button>`;
+      const ex = $app.querySelector('#extra'); if (ex) ex.onclick = () => startTests(mistakes.slice(), true, true);
       $app.querySelectorAll('[data-id]').forEach((b) => (b.onclick = () => play(byId(Number(b.dataset.id)))));
       $app.querySelector('#home').onclick = () => { S.flow = null; S.tab = 'today'; render(); };
     }

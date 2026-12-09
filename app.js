@@ -98,11 +98,11 @@
   const dueWords = () => { const t = today(); return S.words.filter((w) => w.status === 'learning' && w.due && w.due <= t && w.last_test !== t); };
   const todayList = () => (S.settings.today && S.settings.today.date === today() ? S.settings.today.ids.map(byId).filter(Boolean) : []);
   const dailyN = () => (S.settings.daily || 10) + ((S.settings.today && S.settings.today.date === today() && S.settings.today.extra) || 0);
-  function newPool() {
+  function newPool(strict) {
     const topic = S.settings.topic || 'all';
     const skip = (S.settings.today && S.settings.today.date === today() && S.settings.today.skipped) || [];
     let pool = S.words.filter((w) => w.status === 'new' && !skip.includes(w.id));
-    if (topic !== 'all') { const p = pool.filter((w) => w.topic === topic); if (p.length) pool = p; }
+    if (topic !== 'all') { const p = pool.filter((w) => w.topic === topic); if (p.length || strict) pool = p; }
     return pool.sort((a, b) => (a.ord - b.ord) || (a.id - b.id));
   }
   function streak() {
@@ -236,17 +236,34 @@
   function startPick() {
     const t = today();
     if (!S.settings.today || S.settings.today.date !== t) S.settings.today = { date: t, ids: [] };
-    const queue = newPool();
+    let queue = newPool(true);
     let i = 0;
+    const pickTopics = () => TOPICS.concat([...new Set(S.words.map((w) => w.topic))].filter((t) => !TOPICS.includes(t))).filter((t) => S.words.some((w) => w.topic === t && w.status === 'new'));
     S.flow = {
       render() {
         const chosen = S.settings.today.ids.length;
         const need = dailyN();
         const w = queue[i];
+        const chipsHtml = `<div class="chips" style="margin-bottom:var(--space-3)"><button class="fchip ${(S.settings.topic || 'all') === 'all' ? 'on' : ''}" data-ptopic="all">Все</button>${pickTopics().map((t) => `<button class="fchip ${S.settings.topic === t ? 'on' : ''}" data-ptopic="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
+        if (!w && chosen < need && (S.settings.topic || 'all') !== 'all') {
+          $app.innerHTML = `<div class="flow-top"><button class="icon-btn" data-act="close" aria-label="Закрыть">${ICON.close}</button>
+            <div class="bar"><i style="width:${(chosen / need) * 100}%"></i></div><div class="count">${chosen} / ${need}</div></div>${chipsHtml}
+            <div class="card"><h2>В теме «${esc(S.settings.topic)}» новых слов больше нет</h2><p>Выбери другую тему выше${chosen ? ' или закончи на этом' : ''}.</p>
+            ${chosen ? '<button class="btn btn-primary btn-block" data-act="finish">Готово, к словам дня</button>' : ''}</div>`;
+          $app.onclick = (e) => {
+            const pt = e.target.closest('[data-ptopic]');
+            if (pt) { S.settings.topic = pt.dataset.ptopic; saveSettings(); queue = newPool(true); i = 0; this.render(); return; }
+            const a = e.target.closest('[data-act]'); if (!a) return;
+            S.flow = null; saveSettings();
+            if (a.dataset.act === 'finish') startReview(todayList()); else render();
+          };
+          return;
+        }
         if (!w || chosen >= need) { S.flow = null; saveSettings(); return chosen ? startReview(todayList()) : render(); }
         $app.innerHTML = `
           <div class="flow-top"><button class="icon-btn" data-act="close" aria-label="Закрыть">${ICON.close}</button>
             <div class="bar"><i style="width:${(chosen / need) * 100}%"></i></div><div class="count">${chosen} / ${need}</div></div>
+          ${chipsHtml}
           <article class="wcard swipe" id="swc">
             <span class="chip">${esc(w.topic)}</span>
             <div class="word">${esc(w.word)}</div>
@@ -262,6 +279,8 @@
           <p class="xs muted" style="text-align:center;margin-top:var(--space-4)">Смахни карточку влево — «не сегодня», вправо — «учить».<br>«Не сегодня» оставляет слово в новых. «Уже знаю» убирает его из обучения.</p>`;
         play(w);
         $app.onclick = (e) => {
+          const pt = e.target.closest('[data-ptopic]');
+          if (pt) { S.settings.topic = pt.dataset.ptopic; saveSettings(); queue = newPool(true); i = 0; this.render(); return; }
           const a = e.target.closest('[data-act]'); if (!a) return;
           if (a.dataset.act === 'close') { S.flow = null; saveSettings(); render(); }
           else if (a.dataset.act === 'play') play(w);
@@ -290,6 +309,22 @@
     render();
   }
 
+  function studyFrom(topic) {
+    S.settings.topic = topic; const t = today();
+    if (!S.settings.today || S.settings.today.date !== t) S.settings.today = { date: t, ids: [] };
+    if (S.settings.today.ids.length >= dailyN()) S.settings.today.extra = (S.settings.today.extra || 0) + 5;
+    S.settings.today.skipped = (S.settings.today.skipped || []).filter((id) => byId(id)?.topic !== topic);
+    saveSettings(); S.tab = 'today'; startPick();
+  }
+  function learnNow(w) {
+    const t = today();
+    if (!S.settings.today || S.settings.today.date !== t) S.settings.today = { date: t, ids: [] };
+    w.status = 'learning'; w.stage = 0; w.due = t; w.introduced = t; w.last_test = '';
+    saveWord(w, ['status', 'stage', 'due', 'introduced', 'last_test']);
+    if (!S.settings.today.ids.includes(w.id)) S.settings.today.ids.push(w.id);
+    if (S.settings.today.ids.length > dailyN()) S.settings.today.extra = (S.settings.today.extra || 0) + 1;
+    saveSettings();
+  }
   // ---------- review list with play-all ----------
   function startReview(list) {
     let playing = false;
@@ -478,6 +513,7 @@
         <div class="row"><button class="btn btn-ghost" data-act="bulk" style="min-height:44px">Список</button><button class="icon-btn" data-act="add" aria-label="Добавить слово" style="background:var(--color-primary);color:#fff;border-color:var(--color-primary)">${ICON.plus}</button></div></header>
       <input class="search" id="q" type="search" placeholder="Поиск по-английски или по-русски" value="${esc(dictQ)}">
       <div class="chips"><button class="fchip ${dictTopic === 'all' ? 'on' : ''}" data-topic="all">Все</button>${topics.map((t) => `<button class="fchip ${dictTopic === t ? 'on' : ''}" data-topic="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      ${dictTopic !== 'all' ? (() => { const n = S.words.filter((w) => w.topic === dictTopic && w.status === 'new').length; return n ? `<button class="btn btn-primary btn-block" data-act="study" style="margin-bottom:var(--space-4)">Учить слова из темы «${esc(dictTopic)}» (${n})</button>` : `<div class="xs muted" style="margin-bottom:var(--space-4)">В этой теме новых слов нет, все уже в работе.</div>`; })() : ''}
       <div id="dl"></div><div id="ext"></div>`;
     const drawList = () => {
       const q = norm(dictQ);
@@ -521,6 +557,7 @@
       const a = e.target.closest('[data-act]');
       if (a?.dataset.act === 'add') return openEditor(null);
       if (a?.dataset.act === 'bulk') return openBulk();
+      if (a?.dataset.act === 'study') return studyFrom(dictTopic);
       const li = e.target.closest('.li[data-id]'); if (li) openEditor(byId(Number(li.dataset.id)));
     };
   }
@@ -541,7 +578,7 @@
       ${!isNew ? `<p class="small muted">Статус: ${STATUS[d.status]?.[0]}${d.status === 'learning' ? `, следующий тест: ${STAGE_NAMES[d.stage] || ''}${d.due ? ' — ' + d.due.split('-').reverse().join('.') : ''}` : ''}. Правильно ${d.right_n || 0}, ошибок ${d.wrong_n || 0}.</p>` : ''}
       <button class="btn btn-primary btn-block" id="e-save">${isNew ? 'Добавить' : 'Сохранить'}</button>
       ${!isNew ? `<div class="row wrap" style="margin-top:var(--space-3)">
-        ${d.status !== 'new' ? '<button class="btn btn-ghost" id="e-reset">Учить заново</button>' : '<button class="btn btn-ghost" id="e-known">Уже знаю</button>'}
+        ${d.status !== 'new' ? '<button class="btn btn-ghost" id="e-reset">Учить заново</button>' : '<button class="btn btn-primary" id="e-learn">Учить сегодня</button><button class="btn btn-ghost" id="e-known">Уже знаю</button>'}
         <button class="btn btn-danger" id="e-del">Удалить</button></div>` : ''}`);
     const $w = document.getElementById('e-word'), $ipa = document.getElementById('e-ipa'), $st = document.getElementById('e-st');
     let audio = d.audio, looked = d.word;
@@ -581,6 +618,8 @@
     if (!isNew) {
       const reset = document.getElementById('e-reset');
       if (reset) reset.onclick = () => { Object.assign(w, { status: 'new', stage: 0, due: '', last_test: '', introduced: '' }); saveWord(w, ['status', 'stage', 'due', 'last_test', 'introduced']); closeSheet(); render(); toast('Слово вернётся в новые'); };
+      const ln = document.getElementById('e-learn');
+      if (ln) ln.onclick = () => { learnNow(w); closeSheet(); render(); toast('Слово добавлено в слова дня'); };
       const known = document.getElementById('e-known');
       if (known) known.onclick = () => { w.status = 'known'; saveWord(w, ['status']); closeSheet(); render(); };
       const del = document.getElementById('e-del');
@@ -669,11 +708,11 @@
     if (S.tab === 'today' && !S.flow) render();
   }
   function renderMore() {
-    const topics = TOPICS.filter((t) => S.words.some((w) => w.topic === t && w.status === 'new'));
+    const topics = TOPICS.concat([...new Set(S.words.map((w) => w.topic))].filter((t) => !TOPICS.includes(t))).filter((t) => S.words.some((w) => w.topic === t && w.status === 'new'));
     const cur = S.settings.topic || 'all';
     $app.innerHTML = `
       <header class="top"><div><h1>Ещё</h1><div class="sub">Настройки и резервная копия</div></div></header>
-      <div class="card"><h2>Откуда брать новые слова</h2><p>Тема для следующих карточек. Если в ней закончатся слова, приложение возьмёт из остальных.</p>
+      <div class="card"><h2>Откуда брать новые слова</h2><p>Тема для следующих карточек. Если в ней закончатся слова, приложение остановится и предложит выбрать другую.</p>
         <select class="select" id="m-topic"><option value="all" ${cur === 'all' ? 'selected' : ''}>Все темы по порядку</option>${topics.map((t) => `<option ${t === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
         <label class="field" style="margin:var(--space-4) 0 0"><span>Новых слов в день</span><select class="select" id="m-daily">${[5, 10, 15, 20, 25, 30].map((n) => `<option ${n === (S.settings.daily || 10) ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <div class="card"><h2>Голос</h2><p>Каким голосом телефон читает слова, для которых нет записи из словаря.</p>

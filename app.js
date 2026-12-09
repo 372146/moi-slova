@@ -763,6 +763,13 @@
       render();
       if (d.created) toast('Готово. Стартовый словарь загружен.');
     } catch (e) { $app.innerHTML = '<div class="boot">Не удалось открыть хранилище. Закрой и открой приложение ещё раз.</div>'; }
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+    if ('serviceWorker' in navigator) {
+      const hadSW = !!navigator.serviceWorker.controller; let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadSW || reloaded) return; reloaded = true;
+        if (!S.flow) location.reload(); else toast('Вышла новая версия. Она включится, когда закончишь.');
+      });
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
   })();
 })();

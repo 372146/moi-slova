@@ -102,7 +102,11 @@
     const topic = S.settings.topic || 'all';
     const skip = (S.settings.today && S.settings.today.date === today() && S.settings.today.skipped) || [];
     let pool = S.words.filter((w) => w.status === 'new' && !skip.includes(w.id));
-    if (topic !== 'all') { const p = pool.filter((w) => w.topic === topic); if (p.length || strict) pool = p; }
+    if (topic !== 'all') {
+      let p = pool.filter((w) => w.topic === topic);
+      if (!p.length && strict && skip.length) { unskip(topic); p = S.words.filter((w) => w.status === 'new' && w.topic === topic); saveSettings(); }
+      if (p.length || strict) pool = p;
+    }
     return pool.sort((a, b) => (a.ord - b.ord) || (a.id - b.id));
   }
   function streak() {
@@ -248,12 +252,14 @@
         if (!w && chosen < need && (S.settings.topic || 'all') !== 'all') {
           $app.innerHTML = `<div class="flow-top"><button class="icon-btn" data-act="close" aria-label="Закрыть">${ICON.close}</button>
             <div class="bar"><i style="width:${(chosen / need) * 100}%"></i></div><div class="count">${chosen} / ${need}</div></div>${chipsHtml}
-            <div class="card"><h2>В теме «${esc(S.settings.topic)}» новых слов больше нет</h2><p>Выбери другую тему выше${chosen ? ' или закончи на этом' : ''}.</p>
-            ${chosen ? '<button class="btn btn-primary btn-block" data-act="finish">Готово, к словам дня</button>' : ''}</div>`;
+            <div class="card"><h2>В теме «${esc(S.settings.topic)}» новых слов больше нет</h2><p>Слова, на которых ты нажал «Не сегодня», отложены до завтра. Можно вернуть их кнопкой ниже или выбрать другую тему.</p>
+            ${(() => { const sk = ((S.settings.today && S.settings.today.skipped) || []).filter((id) => byId(id)?.topic === S.settings.topic && byId(id)?.status === 'new').length; return sk ? `<button class="btn btn-primary btn-block" data-act="unskip" style="margin-bottom:var(--space-3)">Показать отложенные слова (${sk})</button>` : ''; })()}
+            ${chosen ? '<button class="btn btn-soft btn-block" data-act="finish">Готово, к словам дня</button>' : ''}</div>`;
           $app.onclick = (e) => {
             const pt = e.target.closest('[data-ptopic]');
             if (pt) { S.settings.topic = pt.dataset.ptopic; unskip(S.settings.topic); saveSettings(); queue = newPool(true); i = 0; this.render(); return; }
             const a = e.target.closest('[data-act]'); if (!a) return;
+            if (a.dataset.act === 'unskip') { unskip(S.settings.topic); saveSettings(); queue = newPool(true); i = 0; this.render(); return; }
             S.flow = null; saveSettings();
             if (a.dataset.act === 'finish') startReview(todayList()); else render();
           };

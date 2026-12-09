@@ -244,7 +244,7 @@
         const chosen = S.settings.today.ids.length;
         const need = dailyN();
         const w = queue[i];
-        const chipsHtml = `<div class="chips" style="margin-bottom:var(--space-3)"><button class="fchip ${(S.settings.topic || 'all') === 'all' ? 'on' : ''}" data-ptopic="all">Все</button>${pickTopics().map((t) => `<button class="fchip ${S.settings.topic === t ? 'on' : ''}" data-ptopic="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
+        const chipsHtml = `<div class="chips" style="margin-bottom:var(--space-3)"><button class="fchip ${(S.settings.topic || 'all') === 'all' ? 'on' : ''}" data-ptopic="all">Все</button>${pickTopics().map((t) => `<button class="fchip ${S.settings.topic === t ? 'on' : ''}" data-ptopic="${esc(t)}">${esc(t)} · ${S.words.filter((w) => w.topic === t && w.status === 'new').length}</button>`).join('')}</div>`;
         if (!w && chosen < need && (S.settings.topic || 'all') !== 'all') {
           $app.innerHTML = `<div class="flow-top"><button class="icon-btn" data-act="close" aria-label="Закрыть">${ICON.close}</button>
             <div class="bar"><i style="width:${(chosen / need) * 100}%"></i></div><div class="count">${chosen} / ${need}</div></div>${chipsHtml}
@@ -252,7 +252,7 @@
             ${chosen ? '<button class="btn btn-primary btn-block" data-act="finish">Готово, к словам дня</button>' : ''}</div>`;
           $app.onclick = (e) => {
             const pt = e.target.closest('[data-ptopic]');
-            if (pt) { S.settings.topic = pt.dataset.ptopic; saveSettings(); queue = newPool(true); i = 0; this.render(); return; }
+            if (pt) { S.settings.topic = pt.dataset.ptopic; unskip(S.settings.topic); saveSettings(); queue = newPool(true); i = 0; this.render(); return; }
             const a = e.target.closest('[data-act]'); if (!a) return;
             S.flow = null; saveSettings();
             if (a.dataset.act === 'finish') startReview(todayList()); else render();
@@ -280,7 +280,7 @@
         play(w);
         $app.onclick = (e) => {
           const pt = e.target.closest('[data-ptopic]');
-          if (pt) { S.settings.topic = pt.dataset.ptopic; saveSettings(); queue = newPool(true); i = 0; this.render(); return; }
+          if (pt) { S.settings.topic = pt.dataset.ptopic; unskip(S.settings.topic); saveSettings(); queue = newPool(true); i = 0; this.render(); return; }
           const a = e.target.closest('[data-act]'); if (!a) return;
           if (a.dataset.act === 'close') { S.flow = null; saveSettings(); render(); }
           else if (a.dataset.act === 'play') play(w);
@@ -309,6 +309,7 @@
     render();
   }
 
+  function unskip(topic) { if (S.settings.today && S.settings.today.skipped) S.settings.today.skipped = S.settings.today.skipped.filter((id) => topic !== 'all' && byId(id)?.topic !== topic); }
   function studyFrom(topic) {
     S.settings.topic = topic; const t = today();
     if (!S.settings.today || S.settings.today.date !== t) S.settings.today = { date: t, ids: [] };
@@ -713,7 +714,7 @@
     $app.innerHTML = `
       <header class="top"><div><h1>Ещё</h1><div class="sub">Настройки и резервная копия</div></div></header>
       <div class="card"><h2>Откуда брать новые слова</h2><p>Тема для следующих карточек. Если в ней закончатся слова, приложение остановится и предложит выбрать другую.</p>
-        <select class="select" id="m-topic"><option value="all" ${cur === 'all' ? 'selected' : ''}>Все темы по порядку</option>${topics.map((t) => `<option ${t === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+        <select class="select" id="m-topic"><option value="all" ${cur === 'all' ? 'selected' : ''}>Все темы по порядку</option>${topics.map((t) => `<option value="${esc(t)}" ${t === cur ? 'selected' : ''}>${esc(t)} (${S.words.filter((w) => w.topic === t && w.status === 'new').length})</option>`).join('')}</select>
         <label class="field" style="margin:var(--space-4) 0 0"><span>Новых слов в день</span><select class="select" id="m-daily">${[5, 10, 15, 20, 25, 30].map((n) => `<option ${n === (S.settings.daily || 10) ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
       <div class="card"><h2>Голос</h2><p>Каким голосом телефон читает слова, для которых нет записи из словаря.</p>
         <select class="select" id="m-voice"><option value="">Мужской, выбрать сам</option>${enVoices().map((v) => `<option value="${esc(v.name)}" ${v.name === S.settings.voice ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select>
@@ -724,7 +725,7 @@
       <div class="card"><h2>Как поставить на экран телефона</h2>
         <ol class="steps"><li>Открой ссылку в Safari.</li><li>Нажми кнопку «Поделиться» (квадрат со стрелкой).</li><li>Выбери «На экран Домой».</li></ol></div>
       <div class="card"><h2>Где хранятся слова</h2><p style="margin:0">Прямо в памяти телефона, поэтому приложение работает без интернета. Связь нужна только для поиска перевода новых слов. Чтобы перенести слова на другой телефон, сохрани копию в файл и загрузи её там.</p><p style="margin:var(--space-3) 0 0"><b>Важно:</b> на iPhone приложение со значка на экране «Домой» и та же страница в Safari хранят слова отдельно друг от друга. Пользуйся только значком и загружай копию тоже в нём.</p></div>`;
-    document.getElementById('m-topic').onchange = (e) => { S.settings.topic = e.target.value; saveSettings(); toast('Сохранено'); };
+    document.getElementById('m-topic').onchange = (e) => { S.settings.topic = e.target.value; unskip(S.settings.topic); saveSettings(); toast('Сохранено'); };
     document.getElementById('m-daily').onchange = (e) => { S.settings.daily = Number(e.target.value); saveSettings(); toast('Сохранено'); };
     document.getElementById('m-voice').onchange = (e) => { S.settings.voice = e.target.value; saveSettings(); speakTTS('conscious'); };
     document.getElementById('m-vtest').onclick = () => speakTTS('conscious');

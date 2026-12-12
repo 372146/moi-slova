@@ -749,6 +749,7 @@
       <div class="card"><h2>Голос</h2><p>Каким голосом телефон читает слова, для которых нет записи из словаря.</p>
         <select class="select" id="m-voice"><option value="">Мужской, выбрать сам</option>${enVoices().map((v) => `<option value="${esc(v.name)}" ${v.name === S.settings.voice ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select>
         <button class="btn btn-ghost" id="m-vtest" style="margin-top:var(--space-3)">Послушать</button></div>
+      <div class="card"><h2>Проверка связи</h2><p>Если перевод не находится, нажми и пришли скриншот результата.</p><button class="btn btn-ghost" id="m-diag">Проверить связь</button><pre id="m-diag-out" class="xs" style="white-space:pre-wrap;margin-top:var(--space-2)"></pre></div>
       <div class="card"><h2>Резервная копия</h2><p>Файл со всеми словами и прогрессом. Сохраняй раз в неделю, особенно перед сменой телефона. ${S.settings.last_export ? 'Последний раз: ' + S.settings.last_export.split('-').reverse().join('.') + '.' : 'Ещё не сохранялась.'}</p>
         <div class="row wrap"><button class="btn btn-primary" id="m-exp">Сохранить в файл</button><button class="btn btn-ghost" id="m-imp">Загрузить из файла</button></div>
         <input type="file" id="m-file" accept=".json,application/json" hidden></div>
@@ -761,6 +762,19 @@
     document.getElementById('m-vtest').onclick = () => speakTTS('conscious');
     if ('speechSynthesis' in window && !enVoices().length) speechSynthesis.onvoiceschanged = () => { if (S.tab === 'more' && !S.flow) renderMore(); speechSynthesis.onvoiceschanged = null; };
     document.getElementById('m-exp').onclick = exportBackup;
+    document.getElementById('m-diag').onclick = async () => {
+      const out = document.getElementById('m-diag-out'); const lines = [];
+      const show = () => { out.textContent = lines.join('\n'); };
+      let ver = '?'; try { ver = ((await (await fetch('./sw.js?x=' + Date.now(), { cache: 'no-store' })).text()).match(/VERSION = '([^']+)'/) || [])[1] || '?'; } catch (e) { ver = 'нет: ' + e.message; }
+      lines.push('Версия на сайте: ' + ver); lines.push('Сеть (onLine): ' + navigator.onLine); lines.push('Управляет SW: ' + !!(navigator.serviceWorker && navigator.serviceWorker.controller)); show();
+      const t = async (name, url, opt) => { const t0 = Date.now(); try { const r = await fetch(url, opt); const txt = await r.text(); lines.push(name + ': ' + r.status + ', ' + (Date.now() - t0) + ' мс, ' + txt.slice(0, 40)); } catch (e) { lines.push(name + ': ОШИБКА ' + (e.name || '') + ' ' + (e.message || e) + ', ' + (Date.now() - t0) + ' мс'); } show(); };
+      await t('Google', 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&q=leak');
+      await t('Сайт', './starter.json?x=' + Date.now(), { cache: 'no-store' });
+      await t('Мюллер (начало)', './mueller.json?dl=' + Date.now(), { cache: 'no-store', headers: { Range: 'bytes=0-200' } });
+      try { const i = await LocalStore.dictStatus(); lines.push('Мюллер в телефоне: ' + (i ? i.count + ' слов' : 'нет')); } catch (e) { lines.push('Мюллер в телефоне: ошибка ' + e.message); }
+      try { const r = await api('/api/translate?w=bracket'); lines.push('Перевод bracket: ' + JSON.stringify(r).slice(0, 120)); } catch (e) { lines.push('Перевод bracket: ошибка ' + e.message); }
+      show();
+    };
     const file = document.getElementById('m-file');
     document.getElementById('m-imp').onclick = () => file.click();
     file.onchange = async () => {

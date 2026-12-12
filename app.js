@@ -770,6 +770,7 @@
         if (!S.flow) location.reload(); else toast('Вышла новая версия. Она включится, когда закончишь.');
       });
       navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.ready.then((r) => { if (r.active) r.active.postMessage('warm'); }).catch(() => {});
     }
   })();
 })();

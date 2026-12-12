@@ -513,30 +513,6 @@
   // ---------- dictionary ----------
   const STATUS = { new: ['новое', ''], learning: ['учу', 'learning'], done: ['выучено', 'done'], known: ['знал', 'known'] };
   let dictQ = '', dictTopic = 'all';
-  let dictBusy = false;
-  async function drawDictStatus() {
-    const box = document.getElementById('dstat'); if (!box) return;
-    if (dictBusy) return;
-    const info = await LocalStore.dictStatus(); if (!document.getElementById('dstat')) return;
-    if (info) {
-      box.innerHTML = `<div class="xs muted" style="margin-bottom:var(--space-4)">Словарь Мюллера сохранён в телефоне: ${info.count.toLocaleString('ru-RU')} слов, ${info.date.split('-').reverse().join('.')}. Без интернета перевод идёт из него, с интернетом из Google.</div>`;
-      return;
-    }
-    box.innerHTML = `<div class="card" style="margin-bottom:var(--space-4)"><p>Словарь Мюллера ещё не сохранён в телефоне. Без него без интернета перевода не будет.</p>
-      <button class="btn btn-primary btn-block" id="d-dl">Скачать словарь в телефон (9 МБ)</button><div class="xs muted" id="d-pr" style="margin-top:var(--space-2)"></div></div>`;
-    document.getElementById('d-dl').onclick = async () => {
-      const btn = document.getElementById('d-dl'), pr = document.getElementById('d-pr');
-      dictBusy = true; btn.disabled = true; btn.textContent = 'Скачиваю…'; pr.textContent = 'Не закрывай приложение до конца загрузки.';
-      try {
-        await LocalStore.downloadDict((got, total) => { const el = document.getElementById('d-pr'); if (el) el.textContent = `Скачано ${(got / 1048576).toFixed(1)} из ${(total / 1048576).toFixed(1)} МБ. Не закрывай приложение.`; });
-        dictBusy = false; toast('Словарь Мюллера сохранён в телефоне'); drawDictStatus();
-      } catch (e) {
-        dictBusy = false; const b2 = document.getElementById('d-dl'), p2 = document.getElementById('d-pr');
-        if (b2) { b2.disabled = false; b2.textContent = 'Скачать словарь в телефон (9 МБ)'; }
-        if (p2) p2.textContent = 'Не получилось скачать. Проверь интернет и нажми ещё раз.';
-      }
-    };
-  }
   function renderDict() {
     const topics = TOPICS.filter((t) => S.words.some((w) => w.topic === t)).concat([...new Set(S.words.map((w) => w.topic))].filter((t) => !TOPICS.includes(t)));
     $app.innerHTML = `
@@ -545,7 +521,7 @@
       <input class="search" id="q" type="search" placeholder="Поиск по-английски или по-русски" value="${esc(dictQ)}">
       <div class="chips"><button class="fchip ${dictTopic === 'all' ? 'on' : ''}" data-topic="all">Все</button>${topics.map((t) => `<button class="fchip ${dictTopic === t ? 'on' : ''}" data-topic="${esc(t)}">${esc(t)}</button>`).join('')}</div>
       ${dictTopic !== 'all' ? (() => { const n = S.words.filter((w) => w.topic === dictTopic && w.status === 'new').length; return n ? `<button class="btn btn-primary btn-block" data-act="study" style="margin-bottom:var(--space-4)">Учить слова из темы «${esc(dictTopic)}» (${n})</button>` : `<div class="xs muted" style="margin-bottom:var(--space-4)">В этой теме новых слов нет, все уже в работе.</div>`; })() : ''}
-      <div id="dstat"></div><div id="dl"></div><div id="ext"></div>`;
+      <div id="dl"></div><div id="ext"></div>`;
     const drawList = () => {
       const q = norm(dictQ);
       const items = S.words.filter((w) => (dictTopic === 'all' || w.topic === dictTopic) && (!q || norm(w.word).includes(q) || norm(w.translation).includes(q)));
@@ -563,7 +539,7 @@
       const ru = /[а-яё]/i.test(raw);
       const opts = [t.main, ...(t.alts || [])].filter(Boolean).slice(0, 7);
       const pairs = opts.map((o) => ru ? { word: o.toLowerCase(), translation: raw.toLowerCase() } : { word: raw.toLowerCase(), translation: o });
-      const label = t.offline ? (navigator.onLine ? 'Google не ответил — перевод из словаря Мюллера' : 'Нет связи — перевод из словаря Мюллера') : 'Большой словарь — нажми, чтобы добавить';
+      const label = t.offline ? 'Нет связи — перевод из словаря Мюллера' : 'Большой словарь — нажми, чтобы добавить';
       let html = opts.length
         ? `<div class="q-label" style="margin-top:var(--space-5)">${label}</div><div class="list">${pairs.map((p, k) => {
           const have = S.words.some((x) => norm(x.word) === norm(p.word) && norm(x.translation) === norm(p.translation));
@@ -575,13 +551,12 @@
         <details class="art"${k === 0 && !ru ? ' open' : ''}><summary><span class="w">${esc(e.word)}</span> <span class="ipa">${e.ipa ? '/' + esc(e.ipa) + '/' : ''}</span>${ru || k ? `<span class="t"> — ${esc((e.meanings || []).slice(0, 3).join('; '))}</span>` : ''}</summary>
           <div class="art-text">${esc(e.text)}</div>
           <button class="btn btn-ghost" data-art="${k}" style="min-height:40px;margin-top:var(--space-2)">+ добавить «${esc(e.word)}»</button></details>`).join('')}`;
-      if (t.offline || !opts.length) { const gu = 'https://translate.google.com/?sl=' + (ru ? 'ru' : 'en') + '&tl=' + (ru ? 'en' : 'ru') + '&op=translate&text=' + encodeURIComponent(raw); html += `<a class="btn btn-ghost btn-block" href="${gu}" target="_blank" rel="noopener" style="margin-top:var(--space-3)">Открыть «${esc(raw)}» в Google Переводчике</a>`; }
       box.innerHTML = html;
       box.querySelectorAll('[data-ext]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); openEditor(null, pairs[Number(b.dataset.ext)]); }; });
       box.querySelectorAll('[data-art]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); const e = ents[Number(b.dataset.art)];
         openEditor(null, { word: e.word.toLowerCase(), translation: ru ? raw.toLowerCase() : ((e.meanings || [])[0] || '') }); }; });
     };
-    drawList(); drawExt(); drawDictStatus();
+    drawList(); drawExt();
     const q = document.getElementById('q');
     q.oninput = () => { dictQ = q.value; drawList(); clearTimeout(extT); extT = setTimeout(drawExt, 600); };
     $app.onclick = (e) => {
@@ -750,7 +725,6 @@
       <div class="card"><h2>Голос</h2><p>Каким голосом телефон читает слова, для которых нет записи из словаря.</p>
         <select class="select" id="m-voice"><option value="">Мужской, выбрать сам</option>${enVoices().map((v) => `<option value="${esc(v.name)}" ${v.name === S.settings.voice ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}</select>
         <button class="btn btn-ghost" id="m-vtest" style="margin-top:var(--space-3)">Послушать</button></div>
-      <div class="card"><h2>Проверка связи</h2><p>Если перевод не находится, нажми и пришли скриншот результата.</p><button class="btn btn-ghost" id="m-diag">Проверить связь</button><pre id="m-diag-out" class="xs" style="white-space:pre-wrap;margin-top:var(--space-2)"></pre></div>
       <div class="card"><h2>Резервная копия</h2><p>Файл со всеми словами и прогрессом. Сохраняй раз в неделю, особенно перед сменой телефона. ${S.settings.last_export ? 'Последний раз: ' + S.settings.last_export.split('-').reverse().join('.') + '.' : 'Ещё не сохранялась.'}</p>
         <div class="row wrap"><button class="btn btn-primary" id="m-exp">Сохранить в файл</button><button class="btn btn-ghost" id="m-imp">Загрузить из файла</button></div>
         <input type="file" id="m-file" accept=".json,application/json" hidden></div>
@@ -763,20 +737,6 @@
     document.getElementById('m-vtest').onclick = () => speakTTS('conscious');
     if ('speechSynthesis' in window && !enVoices().length) speechSynthesis.onvoiceschanged = () => { if (S.tab === 'more' && !S.flow) renderMore(); speechSynthesis.onvoiceschanged = null; };
     document.getElementById('m-exp').onclick = exportBackup;
-    document.getElementById('m-diag').onclick = async () => {
-      const out = document.getElementById('m-diag-out'); const lines = [];
-      const show = () => { out.textContent = lines.join('\n'); };
-      let ver = '?'; try { ver = ((await (await fetch('./sw.js?x=' + Date.now(), { cache: 'no-store' })).text()).match(/VERSION = '([^']+)'/) || [])[1] || '?'; } catch (e) { ver = 'нет: ' + e.message; }
-      lines.push('Версия на сайте: ' + ver); lines.push('Сеть (onLine): ' + navigator.onLine); lines.push('Управляет SW: ' + !!(navigator.serviceWorker && navigator.serviceWorker.controller)); show();
-      const t = async (name, url, opt) => { const t0 = Date.now(); try { const r = await fetch(url, opt); const txt = await r.text(); lines.push(name + ': ' + r.status + ', ' + (Date.now() - t0) + ' мс, ' + txt.slice(0, 40)); } catch (e) { lines.push(name + ': ОШИБКА ' + (e.name || '') + ' ' + (e.message || e) + ', ' + (Date.now() - t0) + ' мс'); } show(); };
-      await t('Google', 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&q=leak');
-      await t('Google 2', 'https://clients5.google.com/translate_a/single?client=dict-chrome-ex&sl=en&tl=ru&dt=t&q=leak');
-      await t('Сайт', './starter.json?x=' + Date.now(), { cache: 'no-store' });
-      await t('Мюллер (начало)', './mueller.json?dl=' + Date.now(), { cache: 'no-store', headers: { Range: 'bytes=0-200' } });
-      try { const i = await LocalStore.dictStatus(); lines.push('Мюллер в телефоне: ' + (i ? i.count + ' слов' : 'нет')); } catch (e) { lines.push('Мюллер в телефоне: ошибка ' + e.message); }
-      try { const r = await api('/api/translate?w=bracket'); lines.push('Перевод bracket: ' + JSON.stringify(r).slice(0, 120)); } catch (e) { lines.push('Перевод bracket: ошибка ' + e.message); }
-      show();
-    };
     const file = document.getElementById('m-file');
     document.getElementById('m-imp').onclick = () => file.click();
     file.onchange = async () => {
@@ -810,7 +770,6 @@
         if (!S.flow) location.reload(); else toast('Вышла новая версия. Она включится, когда закончишь.');
       });
       navigator.serviceWorker.register('./sw.js').catch(() => {});
-      navigator.serviceWorker.ready.then((r) => { if (r.active) r.active.postMessage('warm'); }).catch(() => {});
     }
   })();
 })();

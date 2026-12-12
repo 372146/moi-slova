@@ -575,6 +575,7 @@
         <details class="art"${k === 0 && !ru ? ' open' : ''}><summary><span class="w">${esc(e.word)}</span> <span class="ipa">${e.ipa ? '/' + esc(e.ipa) + '/' : ''}</span>${ru || k ? `<span class="t"> — ${esc((e.meanings || []).slice(0, 3).join('; '))}</span>` : ''}</summary>
           <div class="art-text">${esc(e.text)}</div>
           <button class="btn btn-ghost" data-art="${k}" style="min-height:40px;margin-top:var(--space-2)">+ добавить «${esc(e.word)}»</button></details>`).join('')}`;
+      if (t.offline || !opts.length) { const gu = 'https://translate.google.com/?sl=' + (ru ? 'ru' : 'en') + '&tl=' + (ru ? 'en' : 'ru') + '&op=translate&text=' + encodeURIComponent(raw); html += `<a class="btn btn-ghost btn-block" href="${gu}" target="_blank" rel="noopener" style="margin-top:var(--space-3)">Открыть «${esc(raw)}» в Google Переводчике</a>`; }
       box.innerHTML = html;
       box.querySelectorAll('[data-ext]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); openEditor(null, pairs[Number(b.dataset.ext)]); }; });
       box.querySelectorAll('[data-art]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); const e = ents[Number(b.dataset.art)];

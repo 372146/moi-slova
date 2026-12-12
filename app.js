@@ -513,6 +513,30 @@
   // ---------- dictionary ----------
   const STATUS = { new: ['новое', ''], learning: ['учу', 'learning'], done: ['выучено', 'done'], known: ['знал', 'known'] };
   let dictQ = '', dictTopic = 'all';
+  let dictBusy = false;
+  async function drawDictStatus() {
+    const box = document.getElementById('dstat'); if (!box) return;
+    if (dictBusy) return;
+    const info = await LocalStore.dictStatus(); if (!document.getElementById('dstat')) return;
+    if (info) {
+      box.innerHTML = `<div class="xs muted" style="margin-bottom:var(--space-4)">Словарь Мюллера сохранён в телефоне: ${info.count.toLocaleString('ru-RU')} слов, ${info.date.split('-').reverse().join('.')}. Без интернета перевод идёт из него, с интернетом из Google.</div>`;
+      return;
+    }
+    box.innerHTML = `<div class="card" style="margin-bottom:var(--space-4)"><p>Словарь Мюллера ещё не сохранён в телефоне. Без него без интернета перевода не будет.</p>
+      <button class="btn btn-primary btn-block" id="d-dl">Скачать словарь в телефон (9 МБ)</button><div class="xs muted" id="d-pr" style="margin-top:var(--space-2)"></div></div>`;
+    document.getElementById('d-dl').onclick = async () => {
+      const btn = document.getElementById('d-dl'), pr = document.getElementById('d-pr');
+      dictBusy = true; btn.disabled = true; btn.textContent = 'Скачиваю…'; pr.textContent = 'Не закрывай приложение до конца загрузки.';
+      try {
+        await LocalStore.downloadDict((got, total) => { const el = document.getElementById('d-pr'); if (el) el.textContent = `Скачано ${(got / 1048576).toFixed(1)} из ${(total / 1048576).toFixed(1)} МБ. Не закрывай приложение.`; });
+        dictBusy = false; toast('Словарь Мюллера сохранён в телефоне'); drawDictStatus();
+      } catch (e) {
+        dictBusy = false; const b2 = document.getElementById('d-dl'), p2 = document.getElementById('d-pr');
+        if (b2) { b2.disabled = false; b2.textContent = 'Скачать словарь в телефон (9 МБ)'; }
+        if (p2) p2.textContent = 'Не получилось скачать. Проверь интернет и нажми ещё раз.';
+      }
+    };
+  }
   function renderDict() {
     const topics = TOPICS.filter((t) => S.words.some((w) => w.topic === t)).concat([...new Set(S.words.map((w) => w.topic))].filter((t) => !TOPICS.includes(t)));
     $app.innerHTML = `
@@ -521,7 +545,7 @@
       <input class="search" id="q" type="search" placeholder="Поиск по-английски или по-русски" value="${esc(dictQ)}">
       <div class="chips"><button class="fchip ${dictTopic === 'all' ? 'on' : ''}" data-topic="all">Все</button>${topics.map((t) => `<button class="fchip ${dictTopic === t ? 'on' : ''}" data-topic="${esc(t)}">${esc(t)}</button>`).join('')}</div>
       ${dictTopic !== 'all' ? (() => { const n = S.words.filter((w) => w.topic === dictTopic && w.status === 'new').length; return n ? `<button class="btn btn-primary btn-block" data-act="study" style="margin-bottom:var(--space-4)">Учить слова из темы «${esc(dictTopic)}» (${n})</button>` : `<div class="xs muted" style="margin-bottom:var(--space-4)">В этой теме новых слов нет, все уже в работе.</div>`; })() : ''}
-      <div id="dl"></div><div id="ext"></div>`;
+      <div id="dstat"></div><div id="dl"></div><div id="ext"></div>`;
     const drawList = () => {
       const q = norm(dictQ);
       const items = S.words.filter((w) => (dictTopic === 'all' || w.topic === dictTopic) && (!q || norm(w.word).includes(q) || norm(w.translation).includes(q)));
@@ -556,7 +580,7 @@
       box.querySelectorAll('[data-art]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); const e = ents[Number(b.dataset.art)];
         openEditor(null, { word: e.word.toLowerCase(), translation: ru ? raw.toLowerCase() : ((e.meanings || [])[0] || '') }); }; });
     };
-    drawList(); drawExt();
+    drawList(); drawExt(); drawDictStatus();
     const q = document.getElementById('q');
     q.oninput = () => { dictQ = q.value; drawList(); clearTimeout(extT); extT = setTimeout(drawExt, 600); };
     $app.onclick = (e) => {
@@ -771,13 +795,6 @@
       });
       navigator.serviceWorker.register('./sw.js').catch(() => {});
       navigator.serviceWorker.ready.then((r) => { if (r.active) r.active.postMessage('warm'); }).catch(() => {});
-      (async () => {
-        if (!('caches' in window) || !navigator.onLine) return;
-        const c = await caches.open('dict-v1');
-        if (await c.match('./mueller.json')) return;
-        const r = await fetch('./mueller.json', { cache: 'no-store' });
-        if (r.ok) { await c.put('./mueller.json', r); toast('Словарь Мюллера сохранён для работы без интернета'); }
-      })().catch(() => {});
     }
   })();
 })();

@@ -69,14 +69,18 @@
 
   // ---- онлайн-словари (вызываются прямо с телефона) ----
   const cache = {};
+  function fetchT(u, ms = 7000) {
+    const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
+    return fetch(u, { signal: c.signal }).finally(() => clearTimeout(t));
+  }
   async function cached(key, fn) {
     if (cache[key]) return cache[key];
-    const kv = await kvGet('c:' + key); if (kv) return (cache[key] = kv);
-    const v = await fn(); if (v && !v.error) { cache[key] = v; kvSet('c:' + key, v).catch(() => {}); }
+    const kv = await kvGet('c:' + key); if (kv && !kv.offline) return (cache[key] = kv);
+    const v = await fn(); if (v && !v.error && !v.offline) { cache[key] = v; kvSet('c:' + key, v).catch(() => {}); }
     return v;
   }
   async function ipaOf(w) {
-    const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w));
+    const r = await fetchT('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w));
     if (r.status === 404) return '';
     if (!r.ok) throw new Error('net');
     const data = await r.json(); let us = '', any = '';
@@ -88,7 +92,7 @@
   }
   async function ipaWiki(w) {
     const u = 'https://en.wiktionary.org/w/api.php?action=parse&prop=wikitext&format=json&formatversion=2&redirects=1&origin=*&page=' + encodeURIComponent(w);
-    const r = await fetch(u); if (!r.ok) throw new Error('net');
+    const r = await fetchT(u); if (!r.ok) throw new Error('net');
     const d = await r.json(); const t = d.parse && d.parse.wikitext; if (!t) return '';
     const i = t.indexOf('==English=='); if (i < 0) return '';
     const rest = t.slice(i + 11); const j = rest.search(/\n==[^=]/); const en = j < 0 ? rest : rest.slice(0, j);
@@ -120,7 +124,7 @@
   async function gtr(w, sl, tl) {
     const u = new URL('https://translate.googleapis.com/translate_a/single');
     u.search = new URLSearchParams([['client', 'gtx'], ['sl', sl], ['tl', tl], ['dt', 't'], ['dt', 'bd'], ['q', w]]).toString();
-    const r = await fetch(u); if (!r.ok) throw new Error('net');
+    const r = await fetchT(u); if (!r.ok) throw new Error('net');
     const d = await r.json();
     let main = (d[0] || []).filter((x) => x && x[0]).map((x) => x[0]).join('').trim();
     const alts = [];
@@ -145,8 +149,10 @@
   let DICT = null, DMAP = null;
   async function loadDict() {
     if (DICT) return DICT;
-    const r = await fetch('./mueller.json'); DICT = await r.json();
-    DMAP = new Map(); DICT.forEach((e, i) => { const k = e[0].toLowerCase(); if (!DMAP.has(k)) DMAP.set(k, i); });
+    let d = null;
+    try { d = await kvGet('mueller'); } catch (e) { d = null; }
+    if (!d) { const r = await fetch('./mueller.json'); d = await r.json(); }
+    DICT = d; DMAP = new Map(); DICT.forEach((e, i) => { const k = e[0].toLowerCase(); if (!DMAP.has(k)) DMAP.set(k, i); });
     return DICT;
   }
   const LABELS = /^(?:\d+\.\s*)?(?:(?:сущ|гл|прил|нареч|предл|мест|союз|межд|мн|атрибут|числ|предик|разг|тех|перен|амер|уст|поэт|груб|шутл|ирон|книжн|обыкн|спорт|мор|воен|эл|ж-д|горн|хим|физ|мед|юр|бот|зоол|ав|авто|полит|ист|фин|ком|стр|театр|муз|кул|с\.-х|радио|диал|школ|унив|библ|церк|лингв|грам|мат|геол|геогр|астр|тлв|кино|фото|полигр|текст|метал|архит|эк|психол|филос|лог|редк|презр|бран|сл|жарг|вульг|фр|лат|нем|ит|исп|греч|шотл|ирл|австрал|инд|егип|библ|миф|рел|собир|ласк|неодобр|пренебр|ед|attr|predic|pl|n|v|a|adv)\.\s*)+/i;
@@ -203,6 +209,26 @@
   }
   async function dictIpa(w) { try { await loadDict(); const i = DMAP.get(w.toLowerCase()); return i == null ? '' : DICT[i][1] ? '/' + DICT[i][1] + '/' : ''; } catch (e) { return ''; } }
 
+  async function dictStatus() { try { return (await kvGet('mueller-info')) || null; } catch (e) { return null; } }
+  async function downloadDict(onProgress) {
+    const r = await fetch('./mueller.json?dl=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('net');
+    const total = Number(r.headers.get('content-length')) || 9084489;
+    let text;
+    if (r.body && r.body.getReader) {
+      const rd = r.body.getReader(); const parts = []; let got = 0;
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (onProgress) onProgress(got, total); }
+      const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+      text = new TextDecoder().decode(all);
+    } else text = await r.text();
+    const d = JSON.parse(text); if (!Array.isArray(d) || d.length < 1000) throw new Error('bad');
+    await kvSet('mueller', d);
+    const info = { count: d.length, date: new Date().toISOString().slice(0, 10) };
+    await kvSet('mueller-info', info);
+    DICT = d; DMAP = new Map(); d.forEach((e, i) => { const k = e[0].toLowerCase(); if (!DMAP.has(k)) DMAP.set(k, i); });
+    return info;
+  }
+
   function err(msg, status) { const e = new Error(msg); e.status = status; return e; }
 
   // Тот же набор «адресов», что был у сервера, чтобы остальной код не менять.
@@ -245,5 +271,5 @@
   }
 
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  window.LocalStore = { handle };
+  window.LocalStore = { handle, dictStatus, downloadDict };
 })();

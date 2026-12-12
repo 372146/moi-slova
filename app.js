@@ -727,7 +727,7 @@
         <button class="btn btn-ghost" id="m-vtest" style="margin-top:var(--space-3)">Послушать</button></div>
       <div class="card"><h2>Резервная копия</h2><p>Файл со всеми словами и прогрессом. Сохраняй раз в неделю, особенно перед сменой телефона. ${S.settings.last_export ? 'Последний раз: ' + S.settings.last_export.split('-').reverse().join('.') + '.' : 'Ещё не сохранялась.'}</p>
         <div class="row wrap"><button class="btn btn-primary" id="m-exp">Сохранить в файл</button><button class="btn btn-ghost" id="m-imp">Загрузить из файла</button></div>
-        <input type="file" id="m-file" accept=".json,application/json" hidden></div>
+        <input type="file" id="m-file" hidden></div>
       <div class="card"><h2>Как поставить на экран телефона</h2>
         <ol class="steps"><li>Открой ссылку в Safari.</li><li>Нажми кнопку «Поделиться» (квадрат со стрелкой).</li><li>Выбери «На экран Домой».</li></ol></div>
       <div class="card"><h2>Где хранятся слова</h2><p style="margin:0">Прямо в памяти телефона, поэтому приложение работает без интернета. Связь нужна только для поиска перевода новых слов. Чтобы перенести слова на другой телефон, сохрани копию в файл и загрузи её там.</p><p style="margin:var(--space-3) 0 0"><b>Важно:</b> на iPhone приложение со значка на экране «Домой» и та же страница в Safari хранят слова отдельно друг от друга. Пользуйся только значком и загружай копию тоже в нём.</p></div>`;

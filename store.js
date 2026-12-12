@@ -121,11 +121,20 @@
       } catch (e) { const ipa = await dictIpa(w); return ipa ? { ipa, audio: audioFor(w), offline: true } : { ipa: '', audio: audioFor(w), error: true }; }
     });
   }
+  let GHOST = 0;
   async function gtr(w, sl, tl) {
-    const u = new URL('https://translate.googleapis.com/translate_a/single');
-    u.search = new URLSearchParams([['client', 'gtx'], ['sl', sl], ['tl', tl], ['dt', 't'], ['dt', 'bd'], ['q', w]]).toString();
-    const r = await fetchT(u, 20000); if (!r.ok) throw new Error('net');
-    const d = await r.json();
+    const hosts = [['https://translate.googleapis.com/translate_a/single', 'gtx'], ['https://clients5.google.com/translate_a/single', 'dict-chrome-ex']];
+    if (GHOST) hosts.unshift(hosts.splice(GHOST, 1)[0]);
+    let d = null, lastErr = null;
+    for (const [base, client] of hosts) {
+      try {
+        const u = new URL(base);
+        u.search = new URLSearchParams([['client', client], ['sl', sl], ['tl', tl], ['dt', 't'], ['dt', 'bd'], ['q', w]]).toString();
+        const r = await fetchT(u, 20000); if (!r.ok) throw new Error('net');
+        d = await r.json(); GHOST = base.includes('clients5') ? 1 : 0; break;
+      } catch (e) { lastErr = e; }
+    }
+    if (!d) throw lastErr || new Error('net');
     let main = (d[0] || []).filter((x) => x && x[0]).map((x) => x[0]).join('').trim();
     const alts = [];
     for (const pos of (d[1] || [])) for (const t of (pos[1] || []).slice(0, 4)) if (t.toLowerCase() !== main.toLowerCase() && !alts.includes(t)) alts.push(t);

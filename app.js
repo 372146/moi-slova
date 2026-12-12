@@ -769,6 +769,7 @@
       lines.push('Версия на сайте: ' + ver); lines.push('Сеть (onLine): ' + navigator.onLine); lines.push('Управляет SW: ' + !!(navigator.serviceWorker && navigator.serviceWorker.controller)); show();
       const t = async (name, url, opt) => { const t0 = Date.now(); try { const r = await fetch(url, opt); const txt = await r.text(); lines.push(name + ': ' + r.status + ', ' + (Date.now() - t0) + ' мс, ' + txt.slice(0, 40)); } catch (e) { lines.push(name + ': ОШИБКА ' + (e.name || '') + ' ' + (e.message || e) + ', ' + (Date.now() - t0) + ' мс'); } show(); };
       await t('Google', 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&q=leak');
+      await t('Google 2', 'https://clients5.google.com/translate_a/single?client=dict-chrome-ex&sl=en&tl=ru&dt=t&q=leak');
       await t('Сайт', './starter.json?x=' + Date.now(), { cache: 'no-store' });
       await t('Мюллер (начало)', './mueller.json?dl=' + Date.now(), { cache: 'no-store', headers: { Range: 'bytes=0-200' } });
       try { const i = await LocalStore.dictStatus(); lines.push('Мюллер в телефоне: ' + (i ? i.count + ' слов' : 'нет')); } catch (e) { lines.push('Мюллер в телефоне: ошибка ' + e.message); }

@@ -738,6 +738,7 @@
     if ('speechSynthesis' in window && !enVoices().length) speechSynthesis.onvoiceschanged = () => { if (S.tab === 'more' && !S.flow) renderMore(); speechSynthesis.onvoiceschanged = null; };
     document.getElementById('m-exp').onclick = exportBackup;
     const file = document.getElementById('m-file');
+    if (/Android/i.test(navigator.userAgent)) file.accept = '.json,application/json,application/octet-stream,text/plain';
     document.getElementById('m-imp').onclick = () => file.click();
     file.onchange = async () => {
       const f = file.files[0]; if (!f) return;

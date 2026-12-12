@@ -124,7 +124,7 @@
   async function gtr(w, sl, tl) {
     const u = new URL('https://translate.googleapis.com/translate_a/single');
     u.search = new URLSearchParams([['client', 'gtx'], ['sl', sl], ['tl', tl], ['dt', 't'], ['dt', 'bd'], ['q', w]]).toString();
-    const r = await fetchT(u); if (!r.ok) throw new Error('net');
+    const r = await fetchT(u, 20000); if (!r.ok) throw new Error('net');
     const d = await r.json();
     let main = (d[0] || []).filter((x) => x && x[0]).map((x) => x[0]).join('').trim();
     const alts = [];

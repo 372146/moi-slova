@@ -563,7 +563,7 @@
       const ru = /[а-яё]/i.test(raw);
       const opts = [t.main, ...(t.alts || [])].filter(Boolean).slice(0, 7);
       const pairs = opts.map((o) => ru ? { word: o.toLowerCase(), translation: raw.toLowerCase() } : { word: raw.toLowerCase(), translation: o });
-      const label = t.offline ? 'Нет связи — перевод из словаря Мюллера' : 'Большой словарь — нажми, чтобы добавить';
+      const label = t.offline ? (navigator.onLine ? 'Google не ответил — перевод из словаря Мюллера' : 'Нет связи — перевод из словаря Мюллера') : 'Большой словарь — нажми, чтобы добавить';
       let html = opts.length
         ? `<div class="q-label" style="margin-top:var(--space-5)">${label}</div><div class="list">${pairs.map((p, k) => {
           const have = S.words.some((x) => norm(x.word) === norm(p.word) && norm(x.translation) === norm(p.translation));

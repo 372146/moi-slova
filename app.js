@@ -771,6 +771,13 @@
       });
       navigator.serviceWorker.register('./sw.js').catch(() => {});
       navigator.serviceWorker.ready.then((r) => { if (r.active) r.active.postMessage('warm'); }).catch(() => {});
+      (async () => {
+        if (!('caches' in window) || !navigator.onLine) return;
+        const c = await caches.open('dict-v1');
+        if (await c.match('./mueller.json')) return;
+        const r = await fetch('./mueller.json', { cache: 'no-store' });
+        if (r.ok) { await c.put('./mueller.json', r); toast('Словарь Мюллера сохранён для работы без интернета'); }
+      })().catch(() => {});
     }
   })();
 })();
